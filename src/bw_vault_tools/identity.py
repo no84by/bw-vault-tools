@@ -65,6 +65,17 @@ def merge_uris(group: list[dict]) -> list[str]:
     return sorted({u["uri"] for e in group for u in (e.get("login", {}).get("uris") or []) if u.get("uri")})
 
 
+def merge_uri_matches(group: list[dict]) -> dict[str, int | None]:
+    """Map each uri to its match rule. The first explicit rule wins, so pass the survivor first."""
+    matches: dict[str, int | None] = {}
+    for e in group:
+        for u in (e.get("login", {}).get("uris") or []):
+            uri = u.get("uri")
+            if uri and matches.get(uri) is None:
+                matches[uri] = u.get("match")
+    return matches
+
+
 # --- Contextual dedup identity engine (ported verbatim from bitwarden-vault-cleanup v2.3, MIT) --
 # A deduplication KEY must reflect reality, and reality differs by context: a real email identity
 # ("silviusandulache@gmail.com") is ONE person across a site's sub-domains and URL forms

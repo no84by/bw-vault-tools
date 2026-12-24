@@ -3,7 +3,7 @@ import argparse
 import sys
 from dataclasses import dataclass
 
-from . import capabilities, checkpoint, keyprovider, plan as planmod
+from . import capabilities, checkpoint, identity, keyprovider, plan as planmod
 
 
 @dataclass
@@ -50,8 +50,9 @@ def _apply_destructive(prof, op, by_id, run):
     elif isinstance(op, planmod.MergeOp):
         keep = dict(by_id[op.keep_id])
         keep["login"] = dict(keep["login"])
-        keep["login"]["uris"] = [{"uri": u, "match": None} for u in op.uris]
         group = [by_id[op.keep_id]] + [by_id[d] for d in op.drop_ids]
+        matches = identity.merge_uri_matches(group)
+        keep["login"]["uris"] = [{"uri": u, "match": matches.get(u)} for u in op.uris]
         merged = _merged_notes(group)
         if merged:
             keep["notes"] = merged

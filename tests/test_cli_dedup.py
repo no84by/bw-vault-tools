@@ -86,3 +86,43 @@ def test_run_dedup_clears_personal_dup_in_org(tmp_path):
     res = cli_dedup.run_dedup(prof, approver=approve_all, run_dir=str(tmp_path), key_provider=kp())
     assert prof.deleted == ["p"]
     assert res.applied_destructive == 1
+
+
+def _login_with_uris(id, uris, **kw):
+    item = fx.login(id, **kw)
+    item["login"]["uris"] = [{"uri": u, "match": m} for u, m in uris]
+    return item
+
+
+def test_merge_keeps_uri_match_rules(tmp_path):
+    prof = FakeProfile([
+        _login_with_uris("a", [("https://site.com/login", 3)]),
+        _login_with_uris("b", [("https://site.com/other", 5), ("https://site.com/plain", None)]),
+    ])
+    cli_dedup.run_dedup(prof, approver=approve_all, run_dir=str(tmp_path), key_provider=kp())
+    [(_, edited)] = prof.edited
+    assert edited["login"]["uris"] == [
+        {"uri": "https://site.com/login", "match": 3},
+        {"uri": "https://site.com/other", "match": 5},
+        {"uri": "https://site.com/plain", "match": None},
+    ]
+
+
+def test_logins_differing_only_in_match_rule_keep_the_first_and_the_explicit_rule(tmp_path):
+    first = _login_with_uris("a", [("https://site.com", None)], revision="2026-01-01T00:00:00.000Z")
+    newer = _login_with_uris("b", [("https://site.com", 3)], revision="2026-02-01T00:00:00.000Z")
+    prof = FakeProfile([first, newer])
+    cli_dedup.run_dedup(prof, approver=approve_all, run_dir=str(tmp_path), key_provider=kp())
+    [(kept_id, edited)] = prof.edited
+    assert kept_id == "a" and prof.deleted == ["b"]
+    assert edited["login"]["uris"] == [{"uri": "https://site.com", "match": 3}]
+
+
+def test_conflicting_match_rules_keep_the_survivors_rule(tmp_path):
+    first = _login_with_uris("a", [("https://site.com", 5)], revision="2026-01-01T00:00:00.000Z")
+    newer = _login_with_uris("b", [("https://site.com", 0)], revision="2026-02-01T00:00:00.000Z")
+    prof = FakeProfile([first, newer])
+    cli_dedup.run_dedup(prof, approver=approve_all, run_dir=str(tmp_path), key_provider=kp())
+    [(kept_id, edited)] = prof.edited
+    assert kept_id == "a" and prof.deleted == ["b"]
+    assert edited["login"]["uris"] == [{"uri": "https://site.com", "match": 5}]
