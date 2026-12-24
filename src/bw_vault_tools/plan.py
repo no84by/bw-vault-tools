@@ -115,6 +115,7 @@ def build_dedup_plan(items: list[dict], folders: list[dict], org_reference: list
             # identical dates do NOT imply identical content). Otherwise MERGE so no unique URI/note/
             # field is ever lost. A differing password keeps a group out of this shortcut so the older
             # credential is preserved (de-emphasized in a field) instead of being dropped like before.
+            # Members that differ only in URI match rules keep the same survivor but MERGE their rules.
             def _content(e):
                 login = e["login"]
                 return (frozenset(u["uri"] for u in (login.get("uris") or []) if u.get("uri")),
@@ -124,12 +125,14 @@ def build_dedup_plan(items: list[dict], folders: list[dict], org_reference: list
                         login.get("totp"),
                         login.get("password") or "")
             identical_content = len({_content(e) for e in group}) == 1
-            if identical_content:
+            identical_matches = all(identity.merge_uri_matches([e]) == identity.merge_uri_matches(group[:1])
+                                    for e in group)
+            if identical_content and identical_matches:
                 kept = group[0]
                 for e in group[1:]:
                     p.ops.append(DeleteOp(item_id=e["id"], payload=e))
             else:                                          # variants -> merge uris+notes into best
-                kept = identity.pick_best(group, reused)
+                kept = group[0] if identical_content else identity.pick_best(group, reused)
                 losers = [e for e in group if e["id"] != kept["id"]]
                 p.ops.append(MergeOp(keep_id=kept["id"], drop_ids=[e["id"] for e in losers],
                                      uris=identity.merge_uris(group), keep_before=kept))
